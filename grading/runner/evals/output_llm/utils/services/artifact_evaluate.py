@@ -115,7 +115,7 @@ def _format_artifact_as_xml(
 async def select_artifacts_to_evaluate(
     artifacts_to_evaluate: list[ArtifactChange],
     criteria: str,
-    model: str = "anthropic/claude-sonnet-4-5-20250929",
+    model: str = "vertex_ai/gemini-3-flash-preview",
     extra_args: dict[str, Any] | None = None,
     task_id: str | None = None,
     task_prompt: str | None = None,
@@ -132,7 +132,7 @@ async def select_artifacts_to_evaluate(
         artifacts_to_evaluate: List of all ArtifactChange objects extracted from snapshot diff
         criteria: The verification criteria to match against
         extra_args: Extra arguments for the LLM
-        model: Full model string, defaults to "anthropic/claude-sonnet-4-5-20250929"
+        model: Full model string, defaults to "vertex_ai/gemini-2.5-flash"
 
     Returns:
         Tuple of (selected_artifacts_to_evaluate, selection_metadata)

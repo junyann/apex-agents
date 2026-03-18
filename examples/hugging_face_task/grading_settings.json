@@ -1,4 +1,6 @@
 {
-  "llm_judge_model": "gemini/gemini-2.5-flash",
-  "llm_judge_extra_args": null
+  "llm_judge_model": "vertex_ai/gemini-3-flash-preview",
+  "llm_judge_extra_args": {
+    "thinking_level": "high"
+  }
 }

@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     LITELLM_PROXY_API_BASE: str | None = None
     LITELLM_PROXY_API_KEY: str | None = None
 
+    # Vertex AI
+    # Authentication uses Application Default Credentials (ADC) by default.
+    # Run "gcloud auth application-default login" locally.
+    VERTEXAI_PROJECT: str | None = None
+    VERTEXAI_LOCATION: str | None = None
+
     # Scraping / web content (used by ACE link verification)
     ACE_FIRECRAWL_API_KEY: str | None = None
 

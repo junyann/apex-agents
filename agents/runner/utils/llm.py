@@ -27,6 +27,12 @@ settings = get_settings()
 if settings.LITELLM_PROXY_API_BASE and settings.LITELLM_PROXY_API_KEY:
     litellm.use_litellm_proxy = True
 
+# Configure Vertex AI if project/location are set
+if settings.VERTEXAI_PROJECT:
+    litellm.vertex_project = settings.VERTEXAI_PROJECT
+if settings.VERTEXAI_LOCATION:
+    litellm.vertex_location = settings.VERTEXAI_LOCATION
+
 
 def _is_context_window_error(e: Exception) -> bool:
     """

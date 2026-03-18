@@ -1,3 +1,6 @@
 {
-  "model": "gemini/gemini-3-pro-preview"
+  "model": "vertex_ai/gemini-3-flash-preview",
+  "extra_args": {
+    "thinking_level": "high"
+  }
 }

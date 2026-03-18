@@ -55,7 +55,7 @@ class Verifier(BaseModel):
 
 
 class GradingSettings(BaseModel):
-    llm_judge_model: str  # full model name (provider/model)
+    llm_judge_model: str = "vertex_ai/gemini-3-flash-preview"  # full model name (provider/model)
     llm_judge_extra_args: dict[str, Any] | None = None
 
 
