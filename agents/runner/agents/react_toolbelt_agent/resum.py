@@ -5,9 +5,13 @@ Simplified implementation based on arXiv:2509.13313.
 Uses fraction-based trigger and incremental summarization.
 """
 
+import json
+import os
+from pathlib import Path
 from typing import Any
 
 from litellm import Choices, get_model_info, token_counter
+from litellm.types.utils import Message as LitellmMessage
 from loguru import logger
 
 from runner.agents.models import (
@@ -18,6 +22,10 @@ from runner.agents.models import (
     get_msg_role,
 )
 from runner.utils.llm import generate_response
+
+
+def _msg_to_dict(m: LitellmAnyMessage) -> dict:
+    return m.model_dump() if isinstance(m, LitellmMessage) else dict(m)
 
 # Defaults
 TRIGGER_FRACTION = 0.70  # Summarize when context reaches 70% of max
@@ -89,7 +97,8 @@ class ReSumManager:
         self.extra_args: dict[str, Any] = extra_args or {}
         self.running_summary: str | None = None
         self.messages_summarized: int = 0
-        self.max_tokens: int = 128000
+        ctx_divisor = int(os.environ.get("RESUM_CTX_DIVISOR", "1"))
+        self.max_tokens: int = 128000 // ctx_divisor
 
         # Get model context window
         try:
@@ -98,9 +107,15 @@ class ReSumManager:
                 model_info.get("max_input_tokens")
                 or model_info.get("max_tokens")
                 or 128000
-            )
+            ) // ctx_divisor
         except Exception:
             pass
+
+        snapshot_dir_env = os.environ.get("RESUM_SNAPSHOT_DIR")
+        self._snapshot_dir: Path | None = Path(snapshot_dir_env) if snapshot_dir_env else None
+        self._resum_count: int = 0
+
+        logger.info(f"[ReSum] Initialized: model={model} max_tokens={self.max_tokens} trigger_threshold={int(self.max_tokens * TRIGGER_FRACTION)}")
 
     def _get_token_count(self, messages: list[LitellmAnyMessage]) -> int:
         """Estimate token count."""
@@ -113,7 +128,11 @@ class ReSumManager:
             )
             return total_chars // 4
 
-    def should_summarize(self, messages: list[LitellmAnyMessage]) -> bool:
+    def should_summarize(
+        self,
+        messages: list[LitellmAnyMessage],
+        last_prompt_tokens: int | None = None,
+    ) -> bool:
         """Check if we should summarize (context > TRIGGER_FRACTION of max)."""
         non_system = [m for m in messages if get_msg_role(m) != "system"]
 
@@ -124,9 +143,17 @@ class ReSumManager:
         if new_messages <= KEEP_RECENT_MESSAGES:
             return False
 
-        current_tokens = self._get_token_count(messages)
+        # Use API-reported prompt_tokens when available (accurate, accounts
+        # for hidden tokens like Gemini thought signatures). Fall back to
+        # token_counter estimate for the first step.
+        if last_prompt_tokens is not None:
+            current_tokens = last_prompt_tokens
+        else:
+            current_tokens = self._get_token_count(messages)
         threshold = self.max_tokens * TRIGGER_FRACTION
-        return current_tokens > threshold
+        should = current_tokens > threshold
+        logger.info(f"[ReSum] should_summarize check: current_tokens={current_tokens} (source={'api' if last_prompt_tokens is not None else 'estimate'}) threshold={int(threshold)} triggered={should}")
+        return should
 
     async def summarize(
         self, messages: list[LitellmAnyMessage]
@@ -156,9 +183,13 @@ class ReSumManager:
         if not to_summarize:
             return self._build_output(system_messages, recent)
 
-        logger.bind(message_type="resum").info(
-            f"Summarizing {len(to_summarize)} messages"
-        )
+        logger.info(f"[ReSum] Summarizing {len(to_summarize)} messages (total messages so far: {len(non_system)})")
+
+        # Snapshot: full message list before summarization
+        if self._snapshot_dir:
+            self._snapshot_dir.mkdir(parents=True, exist_ok=True)
+            before_path = self._snapshot_dir / f"resum_{self._resum_count:02d}_before.json"
+            before_path.write_text(json.dumps([_msg_to_dict(m) for m in messages], indent=2))
 
         # Format messages for summarization
         formatted = self._format_messages(to_summarize)
@@ -186,6 +217,14 @@ class ReSumManager:
         # (at index 0 of non-system) gets included in to_summarize, ensuring the
         # "Recent Activity" content is incorporated into the next LLM-generated summary.
         self.messages_summarized = 0
+
+        # Snapshot: compressed message list and summary text after summarization
+        if self._snapshot_dir:
+            after_path = self._snapshot_dir / f"resum_{self._resum_count:02d}_after.json"
+            after_path.write_text(json.dumps([_msg_to_dict(m) for m in output], indent=2))
+            summary_path = self._snapshot_dir / f"resum_{self._resum_count:02d}_summary.txt"
+            summary_path.write_text(self.running_summary or "")
+            self._resum_count += 1
 
         return output
 

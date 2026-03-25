@@ -75,12 +75,14 @@ class ReActAgent:
         self.meta_tool_handler: MetaToolHandler | None = None
 
         # Agent state
+        self._last_prompt_tokens: int | None = None
         self._finalized: bool = False
         self._final_answer: str | None = None
         self._final_status: str = "completed"
         self.status: AgentStatus = AgentStatus.PENDING
         self.start_time: float | None = None
         self._usage_tracker: UsageTracker = UsageTracker()
+        self._step_usage_log: list[dict[str, Any]] = []
 
     def _get_tools(self) -> list[ChatCompletionToolParam]:
         """Get tools for LLM: meta-tools + toolbelt + final_answer."""
@@ -107,13 +109,22 @@ class ReActAgent:
             payload=list(self.all_tools.keys()),
         ).info(f"Loaded {len(self.all_tools)} MCP tools (toolbelt starts empty)")
 
-    async def step(self, client: Any) -> None:
+    async def step(self, client: Any, step_number: int = 0) -> None:
         """Execute one step of the ReAct loop."""
+        step_record: dict[str, Any] = {
+            "step": step_number,
+            "resum_triggered": False,
+            "message_count_before": len(self.messages),
+        }
+
         # Proactive ReSum check
-        if self.resum.should_summarize(self.messages):
+        if self.resum.should_summarize(self.messages, self._last_prompt_tokens):
             logger.bind(message_type="resum").info("Summarizing context")
+            step_record["resum_triggered"] = True
+            step_record["message_count_before_resum"] = len(self.messages)
             try:
                 self.messages = await self.resum.summarize(self.messages)
+                step_record["message_count_after_resum"] = len(self.messages)
             except Exception as e:
                 logger.error(f"Summarization failed: {e}")
 
@@ -129,16 +140,29 @@ class ReActAgent:
             )
         except ContextWindowExceededError:
             logger.warning("Context exceeded, summarizing")
+            step_record["context_window_exceeded"] = True
             self.messages = await self.resum.summarize(self.messages)
+            self._step_usage_log.append(step_record)
             return
         except Timeout:
             logger.error("LLM timeout")
+            step_record["timeout"] = True
+            self._step_usage_log.append(step_record)
             return
         except Exception as e:
             logger.error(f"LLM error: {e}")
             raise
 
+        usage = getattr(response, "usage", None)
+        step_prompt_tokens = getattr(usage, "prompt_tokens", None)
+        step_completion_tokens = getattr(usage, "completion_tokens", None)
+        if step_prompt_tokens is not None:
+            self._last_prompt_tokens = step_prompt_tokens
+            logger.info(f"[Usage] step context: prompt_tokens={step_prompt_tokens}")
+        step_record["prompt_tokens"] = step_prompt_tokens
+        step_record["completion_tokens"] = step_completion_tokens
         self._usage_tracker.track(response)
+        self._step_usage_log.append(step_record)
         choices = response.choices
         if not choices or not isinstance(choices[0], Choices):
             logger.bind(message_type="step").warning(
@@ -387,11 +411,13 @@ class ReActAgent:
         self.messages.extend(messages)
 
     def _build_output(self) -> AgentTrajectoryOutput:
+        usage = self._usage_tracker.to_dict()
+        usage["step_usage_log"] = self._step_usage_log
         return AgentTrajectoryOutput(
             messages=list(self.messages),
             status=self.status,
             time_elapsed=time.time() - self.start_time if self.start_time else 0,
-            usage=self._usage_tracker.to_dict(),
+            usage=usage,
         )
 
     async def run(self) -> AgentTrajectoryOutput:
@@ -413,7 +439,7 @@ class ReActAgent:
                         logger.bind(message_type="step").info(
                             f"Starting step {step + 1}"
                         )
-                        await self.step(client)
+                        await self.step(client, step_number=step + 1)
 
                     if not self._finalized:
                         logger.error(f"Not finalized after {self.max_steps} steps")
