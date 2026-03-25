@@ -171,6 +171,7 @@ def main():
         if not task:
             log(f"ERROR: Task not found: {task_selector}")
             sys.exit(1)
+        task_index = next((i for i, t in enumerate(tasks) if t["task_id"] == task_selector), 0)
 
     world_id = task["world_id"]
     world = worlds.get(world_id)
@@ -180,7 +181,11 @@ def main():
 
     trajectory_id = f"hf_{task['task_id']}_{uuid.uuid4().hex[:8]}"
     grading_run_id = f"gr_{uuid.uuid4().hex[:8]}"
-    output_dir = EXAMPLE_DIR / "output" / task["task_id"]
+    ctx_divisor = os.environ.get("RESUM_CTX_DIVISOR", "1")
+    dir_suffix = f"_ctx_1_{ctx_divisor}" if ctx_divisor != "1" else ""
+    task_name = task.get("task_name", "unknown")
+    dir_name = f"idx{task_index}_{task_name}_{task['task_id']}{dir_suffix}"
+    output_dir = EXAMPLE_DIR / "output" / dir_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
     log("=" * 60)
@@ -305,6 +310,7 @@ Don't over-explain. Be concise but show your thinking.
             json.dump(orchestrator_config["extra_args"], f)
         agent_cmd.extend(["--orchestrator-extra-args", str(extra_args_file)])
 
+    os.environ["RESUM_SNAPSHOT_DIR"] = str(output_dir / "resum_snapshots")
     result = subprocess.run(agent_cmd, cwd=AGENTS_DIR)
     if result.returncode != 0:
         log(f"WARNING: Agent exited with code {result.returncode}")
