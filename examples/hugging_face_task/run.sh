@@ -22,7 +22,7 @@ export EXAMPLE_DIR="$SCRIPT_DIR"
 export ENVIRONMENT_DIR="$ARCHIPELAGO_DIR/environment"
 export AGENTS_DIR="$ARCHIPELAGO_DIR/agents"
 export GRADING_DIR="$ARCHIPELAGO_DIR/grading"
-export ENV_URL="http://localhost:8080"
+export ENV_URL="${ENV_URL:-http://localhost:8080}"
 
 echo "============================================================"
 echo "HUGGING FACE TASK"

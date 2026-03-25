@@ -14,6 +14,7 @@ Prerequisites:
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tarfile
@@ -34,7 +35,15 @@ ENVIRONMENT_DIR = Path(
 AGENTS_DIR = Path(os.environ.get("AGENTS_DIR", ARCHIPELAGO_DIR / "agents"))
 GRADING_DIR = Path(os.environ.get("GRADING_DIR", ARCHIPELAGO_DIR / "grading"))
 
-ENV_URL = os.environ.get("ENV_URL", "http://localhost:8080")
+ENV_URL = os.environ.get("ENV_URL", "")
+
+
+def find_free_port() -> int:
+    """Find an available port on localhost."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("", 0))
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        return s.getsockname()[1]
 
 
 def log(msg: str):
@@ -55,7 +64,7 @@ def wait_for_health(url: str, timeout: int = 120) -> bool:
     return False
 
 
-def start_environment():
+def start_environment(env_port: int):
     """Start a fresh environment container (always restarts)."""
     # Ensure .env file exists (copy from .env.example if needed)
     env_file = ENVIRONMENT_DIR / ".env"
@@ -67,18 +76,26 @@ def start_environment():
         log("Creating empty .env file...")
         env_file.touch()
 
+    compose_env = {
+        **os.environ,
+        "ENV_PORT": str(env_port),
+        "COMPOSE_PROJECT_NAME": f"archipelago-{env_port}",
+    }
+
     # Always stop and remove existing containers for a fresh start
     log("Stopping any existing environment containers...")
     subprocess.run(
         ["docker", "compose", "down", "-v"],
         cwd=ENVIRONMENT_DIR,
         capture_output=True,
+        env=compose_env,
     )
 
     log("Building and starting fresh environment container...")
     result = subprocess.run(
         ["docker", "compose", "up", "-d", "--build"],
         cwd=ENVIRONMENT_DIR,
+        env=compose_env,
     )
     if result.returncode != 0:
         log("ERROR: Failed to start environment")
@@ -87,7 +104,7 @@ def start_environment():
     log("Waiting for environment to be healthy...")
     if not wait_for_health(ENV_URL):
         # Show logs on failure to help debug
-        subprocess.run(["docker", "compose", "logs"], cwd=ENVIRONMENT_DIR)
+        subprocess.run(["docker", "compose", "logs"], cwd=ENVIRONMENT_DIR, env=compose_env)
         log("ERROR: Environment failed to start")
         sys.exit(1)
 
@@ -147,16 +164,27 @@ def tar_gz_to_zip(tar_gz_path: Path) -> Path:
 
 
 def main():
+    global ENV_URL
+
     trajectory_id = f"example_{uuid.uuid4().hex[:8]}"
     grading_run_id = f"gr_{uuid.uuid4().hex[:8]}"
+
+    # Determine port and URL — pick a free port if ENV_URL not explicitly set
+    if ENV_URL:
+        from urllib.parse import urlparse
+        env_port = int(urlparse(ENV_URL).port or 8080)
+    else:
+        env_port = find_free_port()
+        ENV_URL = f"http://localhost:{env_port}"
 
     log("=" * 60)
     log("SIMPLE TASK EXAMPLE")
     log("=" * 60)
     log(f"Trajectory ID: {trajectory_id}")
+    log(f"Environment URL: {ENV_URL}")
 
     # Start environment if needed
-    start_environment()
+    start_environment(env_port)
 
     # Load and populate world snapshot
     log("Populating environment with world snapshot...")

@@ -100,14 +100,17 @@ def start_environment():
         log("Creating empty .env file...")
         env_file.touch()
 
+    env_port = os.environ.get("ENV_PORT", "8080")
+    compose_env = {**os.environ, "ENV_PORT": env_port, "COMPOSE_PROJECT_NAME": f"archipelago_{env_port}"}
+
     log("Stopping any existing environment containers...")
     subprocess.run(
-        ["docker", "compose", "down", "-v"], cwd=ENVIRONMENT_DIR, capture_output=True
+        ["docker", "compose", "down", "-v"], cwd=ENVIRONMENT_DIR, capture_output=True, env=compose_env
     )
 
     log("Building and starting environment container...")
     result = subprocess.run(
-        ["docker", "compose", "up", "-d", "--build"], cwd=ENVIRONMENT_DIR
+        ["docker", "compose", "up", "-d", "--build"], cwd=ENVIRONMENT_DIR, env=compose_env
     )
     if result.returncode != 0:
         log("ERROR: Failed to start environment")
@@ -115,7 +118,7 @@ def start_environment():
 
     log("Waiting for environment to be healthy...")
     if not wait_for_health(ENV_URL):
-        subprocess.run(["docker", "compose", "logs"], cwd=ENVIRONMENT_DIR)
+        subprocess.run(["docker", "compose", "logs"], cwd=ENVIRONMENT_DIR, env=compose_env)
         log("ERROR: Environment failed to start")
         sys.exit(1)
 
