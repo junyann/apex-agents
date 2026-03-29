@@ -185,7 +185,8 @@ def main():
     dir_suffix = f"_ctx_1_{ctx_divisor}" if ctx_divisor != "1" else ""
     task_name = task.get("task_name", "unknown")
     dir_name = f"idx{task_index}_{task_name}_{task['task_id']}{dir_suffix}"
-    output_dir = EXAMPLE_DIR / "output" / dir_name
+    output_base = Path(os.environ.get("OUTPUT_BASE", EXAMPLE_DIR / "output"))
+    output_dir = output_base / dir_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
     log("=" * 60)
@@ -373,6 +374,13 @@ def main():
             log(f"Final Score: {grades.get('scoring_results', {}).get('final_score')}")
             for vr in grades.get("verifier_results", []):
                 log(f"  - {vr.get('verifier_id')}: {vr.get('score')}")
+
+    # Clean up large binary files (no longer needed after grading)
+    log("Cleaning up snapshots and archives...")
+    for pattern in ["*.tar.gz", "*.zip"]:
+        for f in output_dir.glob(pattern):
+            f.unlink()
+            log(f"  Removed {f.name}")
 
     log("=" * 60)
     log("DONE")
