@@ -1,6 +1,6 @@
 {
   "model": "vertex_ai/gemini-3-flash-preview",
   "extra_args": {
-    "thinking_level": "high"
+    "reasoning_effort": "high"
   }
 }

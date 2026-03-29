@@ -1,6 +1,6 @@
 {
   "llm_judge_model": "vertex_ai/gemini-3-flash-preview",
   "llm_judge_extra_args": {
-    "thinking_level": "high"
+    "reasoning_effort": "low"
   }
 }
